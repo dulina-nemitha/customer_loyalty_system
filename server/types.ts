@@ -1,8 +1,17 @@
 export type RewardType = 'item' | 'discount';
 export type PlanTier = 'starter' | 'club';
 
+export interface MerchantAccount {
+  id: string;
+  name: string;
+  email: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
 export interface Shop {
   id: string;
+  ownerId?: string;
   slug: string;
   name: string;
   category: string;
@@ -53,6 +62,7 @@ export interface ActivityEvent {
 }
 
 export interface Database {
+  merchants: MerchantAccount[];
   shops: Shop[];
   members: MemberPass[];
   events: ActivityEvent[];

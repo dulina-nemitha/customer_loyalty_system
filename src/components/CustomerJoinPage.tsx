@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Code2, MapPin, Smartphone, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Code2,
+  Download,
+  ExternalLink,
+  MapPin,
+  Smartphone,
+  Sparkles,
+} from 'lucide-react';
 import { ThreeWalletCard } from './ThreeWalletCard';
 import type { MemberPass, Shop } from '../types';
 
@@ -8,16 +17,20 @@ interface CustomerJoinPageProps {
   onBack: () => void;
 }
 
+interface PassDetails {
+  pkpassUrl: string;
+  signing: { appleConfigured: boolean; googleConfigured: boolean };
+  applePassJson: unknown;
+  googleWallet: { signingConfigured: boolean; saveUrl: string | null; loyaltyObject: unknown };
+}
+
 export function CustomerJoinPage({ slug, onBack }: CustomerJoinPageProps) {
   const [shop, setShop] = useState<Shop | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [member, setMember] = useState<MemberPass | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  const [passPayload, setPassPayload] = useState<{
-    applePassJson: unknown;
-    googleWallet: unknown;
-  } | null>(null);
+  const [passPayload, setPassPayload] = useState<PassDetails | null>(null);
   const [showJson, setShowJson] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,11 +55,8 @@ export function CustomerJoinPage({ slug, onBack }: CustomerJoinPageProps) {
         setMember(data.member);
         setQrDataUrl(data.qrDataUrl);
         const passRes = await fetch(`/api/passes/${data.member.id}`);
-        const passData = await passRes.json();
-        setPassPayload({
-          applePassJson: passData.applePassJson,
-          googleWallet: passData.googleWallet,
-        });
+        const passData = (await passRes.json()) as PassDetails;
+        setPassPayload(passData);
       }
     } finally {
       setSubmitting(false);
@@ -149,7 +159,7 @@ export function CustomerJoinPage({ slug, onBack }: CustomerJoinPageProps) {
               <div className="space-y-5">
                 <div className="flex items-center gap-2.5 text-[#8FC092]">
                   <CheckCircle2 className="h-6 w-6" />
-                  <span className="text-sm font-bold">Wallet Pass Ready!</span>
+                  <span className="text-sm font-bold">Wallet Pass Generated!</span>
                 </div>
                 <h2 className="text-3xl font-bold text-white">Welcome, {member.customerName}</h2>
                 <p className="text-sm text-white/65">
@@ -165,30 +175,51 @@ export function CustomerJoinPage({ slug, onBack }: CustomerJoinPageProps) {
                       className="h-24 w-24 rounded-xl bg-white p-1.5"
                     />
                     <div className="text-xs text-white/70 leading-relaxed">
-                      Show this QR at checkout (or test it right now in the{' '}
-                      <strong className="text-white">Staff Scanner</strong> on the Merchant
-                      Dashboard using code{' '}
-                      <span className="font-mono text-[#98C89B]">{member.serialNumber}</span>).
+                      Show this QR at checkout (or scan it with the{' '}
+                      <strong className="text-white">Camera QR Scanner</strong> in the Merchant
+                      Dashboard).
                     </div>
                   </div>
                 )}
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <button
-                    onClick={() => setShowJson(true)}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-black px-4 py-3 text-sm font-bold text-white border border-white/20 transition hover:bg-white/10"
+                  <a
+                    href={passPayload?.pkpassUrl || `/api/passes/${member.id}/download.pkpass`}
+                    download
+                    className="flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-black px-4 py-3 text-sm font-bold text-white transition hover:bg-white/10"
                   >
-                    <Smartphone className="h-4 w-4" />
-                    Add to Apple Wallet
-                  </button>
-                  <button
-                    onClick={() => setShowJson(true)}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-black transition hover:bg-white/90"
-                  >
-                    <Smartphone className="h-4 w-4" />
-                    Add to Google Wallet
-                  </button>
+                    <Download className="h-4 w-4" />
+                    Download Apple .pkpass
+                  </a>
+
+                  {passPayload?.googleWallet.saveUrl ? (
+                    <a
+                      href={passPayload.googleWallet.saveUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-black transition hover:bg-white/90"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                      Add to Google Wallet
+                    </a>
+                  ) : (
+                    <button
+                      onClick={() => setShowJson(true)}
+                      className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-black transition hover:bg-white/90"
+                    >
+                      <Smartphone className="h-4 w-4" />
+                      Google Wallet Payload
+                    </button>
+                  )}
                 </div>
+
+                {!passPayload?.signing.appleConfigured && (
+                  <p className="text-[11px] text-amber-200/80">
+                    Note: The `.pkpass` bundle includes real `pass.json`, geofence `locations`,
+                    icons, and SHA-1 `manifest.json`. Add your Apple Developer `.p12` + WWDR cert in
+                    Netlify env vars to attach the PKCS#7 signature for iOS installation.
+                  </p>
+                )}
 
                 <button
                   onClick={() => setShowJson((v) => !v)}
@@ -200,7 +231,14 @@ export function CustomerJoinPage({ slug, onBack }: CustomerJoinPageProps) {
 
                 {showJson && passPayload && (
                   <pre className="max-h-60 overflow-auto rounded-2xl border border-white/10 bg-black/60 p-4 text-[11px] text-emerald-200">
-                    {JSON.stringify(passPayload.applePassJson, null, 2)}
+                    {JSON.stringify(
+                      {
+                        applePassJson: passPayload.applePassJson,
+                        googleWallet: passPayload.googleWallet.loyaltyObject,
+                      },
+                      null,
+                      2
+                    )}
                   </pre>
                 )}
               </div>

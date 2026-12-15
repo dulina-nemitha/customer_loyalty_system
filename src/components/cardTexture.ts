@@ -175,7 +175,9 @@ export function createCardFrontTexture(props: CardDesignProps): THREE.CanvasText
   ctx.fillStyle = withAlpha(props.cardText, 0.62);
   ctx.font = '500 22px Inter, sans-serif';
   ctx.fillText(
-    remaining === 0 ? '★ Reward unlocked — show at counter!' : `${remaining} stamps to go`,
+    remaining === 0
+      ? '★ Reward unlocked — show at counter!'
+      : `${remaining} ${remaining === 1 ? 'stamp' : 'stamps'} to go`,
     48,
     infoY + 80
   );

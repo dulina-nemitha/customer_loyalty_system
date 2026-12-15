@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
+  Camera,
+  CheckCircle2,
   Gift,
   Plus,
+  Printer,
   QrCode,
   Radio,
+  Save,
+  Settings,
+  ShieldCheck,
   Sparkles,
   UserPlus,
   Users,
@@ -12,7 +18,16 @@ import {
 } from 'lucide-react';
 import { ThreeWalletCard } from './ThreeWalletCard';
 import { ThreeWalkByScene } from './ThreeWalkByScene';
+import { QrCameraScanner } from './QrCameraScanner';
+import { CounterPosterModal } from './CounterPosterModal';
 import type { ActivityEvent, MemberPass, Shop } from '../types';
+
+interface SigningStatus {
+  appleConfigured: boolean;
+  googleConfigured: boolean;
+  googlePlacesConfigured: boolean;
+  stripeConfigured: boolean;
+}
 
 interface MerchantDashboardProps {
   slug: string;
@@ -28,15 +43,25 @@ export function MerchantDashboard({
   const [shop, setShop] = useState<Shop | null>(null);
   const [members, setMembers] = useState<MemberPass[]>([]);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
+  const [signing, setSigning] = useState<SigningStatus | null>(null);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [scanCode, setScanCode] = useState('');
   const [promoMsg, setPromoMsg] = useState('');
   const [toast, setToast] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'scanner' | 'walkby'>('scanner');
+  const [activeTab, setActiveTab] = useState<'scanner' | 'walkby' | 'settings'>('scanner');
+  const [showCamera, setShowCamera] = useState(false);
+  const [showPoster, setShowPoster] = useState(false);
+
+  // Editable settings state
+  const [editReward, setEditReward] = useState('');
+  const [editRadius, setEditRadius] = useState(100);
+  const [editWalkByMsg, setEditWalkByMsg] = useState('');
+  const [editAccent, setEditAccent] = useState('#6D926F');
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3200);
+    setTimeout(() => setToast(null), 3400);
   };
 
   const loadShop = useCallback(async () => {
@@ -46,7 +71,12 @@ export function MerchantDashboard({
       setShop(data.shop);
       setMembers(data.members || []);
       setEvents(data.events || []);
+      if (data.signing) setSigning(data.signing);
       setPromoMsg((prev) => prev || data.shop.walkByMessage);
+      setEditReward(data.shop.rewardTitle);
+      setEditRadius(data.shop.walkByRadiusMeters);
+      setEditWalkByMsg(data.shop.walkByMessage);
+      setEditAccent(data.shop.cardAccent);
       if (!selectedMemberId && data.members?.length > 0) {
         setSelectedMemberId(data.members[0].id);
         setScanCode(data.members[0].serialNumber);
@@ -115,6 +145,30 @@ export function MerchantDashboard({
     }
   };
 
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      const res = await fetch(`/api/shops/${slug}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rewardTitle: editReward,
+          walkByRadiusMeters: editRadius,
+          walkByMessage: editWalkByMsg,
+          cardAccent: editAccent,
+        }),
+      });
+      if (res.ok) {
+        setPromoMsg(editWalkByMsg);
+        showToast('Shop settings saved & synced to Wallet passes!');
+        loadShop();
+      }
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   if (!shop) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#0D120F] text-white/70">
@@ -125,7 +179,19 @@ export function MerchantDashboard({
 
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#1A2620_0%,#0D120F_60%,#080B09_100%)] pb-16">
-      {/* Toast Notification */}
+      {showCamera && (
+        <QrCameraScanner
+          onClose={() => setShowCamera(false)}
+          onDetected={(code) => {
+            setShowCamera(false);
+            setScanCode(code);
+            handleStamp(code);
+          }}
+        />
+      )}
+
+      {showPoster && <CounterPosterModal shop={shop} onClose={() => setShowPoster(false)} />}
+
       {toast && (
         <div className="fixed right-5 bottom-5 z-50 rounded-2xl border border-[#6D926F]/50 bg-[#152019]/95 px-5 py-3 text-sm font-semibold text-white shadow-2xl backdrop-blur-xl">
           {toast}
@@ -149,20 +215,27 @@ export function MerchantDashboard({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setShowPoster(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/15"
+            >
+              <Printer className="h-3.5 w-3.5 text-[#D4A05A]" />
+              QR Poster &amp; NFC URL
+            </button>
             <button
               onClick={() => onOpenJoin(shop.slug)}
               className="inline-flex items-center gap-1.5 rounded-full bg-[#5A775B] px-4 py-2 text-xs font-bold text-white shadow-md transition hover:bg-[#4E6B51]"
             >
               <UserPlus className="h-3.5 w-3.5" />
-              Customer Join Page (NFC/QR)
+              Customer Join Page
             </button>
             <button
               onClick={onCreateNew}
               className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white/85 transition hover:bg-white/10"
             >
               <Wand2 className="h-3.5 w-3.5" />
-              3D Onboarding Wizard
+              3D Wizard
             </button>
           </div>
         </div>
@@ -184,7 +257,10 @@ export function MerchantDashboard({
               <Sparkles className="h-4 w-4 text-[#D4A05A]" />
             </div>
             <div className="mt-2 text-3xl font-bold text-white">
-              {members.reduce((acc, m) => acc + m.stamps + m.rewardsRedeemed * shop.stampsRequired, 0)}
+              {members.reduce(
+                (acc, m) => acc + m.stamps + m.rewardsRedeemed * shop.stampsRequired,
+                0
+              )}
             </div>
           </div>
           <div className="glass-panel rounded-2xl p-5">
@@ -232,14 +308,14 @@ export function MerchantDashboard({
             />
 
             <p className="text-center text-xs text-white/45">
-              Click <strong>+1 Stamp</strong> to watch the 3D Wallet pass update live
+              Drag to spin 360° · Updates live on every stamp &amp; setting change
             </p>
           </div>
 
-          {/* Right: Tabs for Staff Scanner & Walk-By Geofence Studio */}
+          {/* Right: Tabs */}
           <div className="space-y-6 lg:col-span-7">
             <div className="glass-panel rounded-3xl p-6">
-              <div className="flex gap-2 border-b border-white/10 pb-4">
+              <div className="flex flex-wrap gap-2 border-b border-white/10 pb-4">
                 <button
                   onClick={() => setActiveTab('scanner')}
                   className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition ${
@@ -249,7 +325,7 @@ export function MerchantDashboard({
                   }`}
                 >
                   <QrCode className="h-3.5 w-3.5" />
-                  Staff Scanner &amp; Stamping
+                  Staff Scanner
                 </button>
                 <button
                   onClick={() => setActiveTab('walkby')}
@@ -260,17 +336,38 @@ export function MerchantDashboard({
                   }`}
                 >
                   <Bell className="h-3.5 w-3.5" />
-                  3D Walk-By &amp; Promo Push
+                  3D Walk-By &amp; Push
+                </button>
+                <button
+                  onClick={() => setActiveTab('settings')}
+                  className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition ${
+                    activeTab === 'settings'
+                      ? 'bg-[#5A775B] text-white'
+                      : 'bg-white/5 text-white/65 hover:bg-white/10'
+                  }`}
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  Settings &amp; PassKit
                 </button>
               </div>
 
-              {activeTab === 'scanner' ? (
+              {activeTab === 'scanner' && (
                 <div className="mt-5 space-y-5">
                   <div>
-                    <label className="text-xs font-semibold text-white/70">
-                      Scan or Enter Customer Card ID
-                    </label>
-                    <div className="mt-2 flex flex-wrap gap-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-white/70">
+                        Scan QR or Enter Customer Card ID
+                      </label>
+                      <button
+                        onClick={() => setShowCamera(true)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#6D926F]/50 bg-[#5A775B]/20 px-3 py-1 text-xs font-bold text-[#98C89B] transition hover:bg-[#5A775B]/35"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        Open Camera Scanner
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap gap-2">
                       <input
                         value={scanCode}
                         onChange={(e) => setScanCode(e.target.value.toUpperCase())}
@@ -294,7 +391,6 @@ export function MerchantDashboard({
                     </div>
                   </div>
 
-                  {/* Members List */}
                   <div>
                     <div className="flex items-center justify-between text-xs font-semibold text-white/60">
                       <span>Club Members ({members.length})</span>
@@ -372,7 +468,9 @@ export function MerchantDashboard({
                     </div>
                   </div>
                 </div>
-              ) : (
+              )}
+
+              {activeTab === 'walkby' && (
                 <div className="mt-5 space-y-4">
                   <ThreeWalkByScene
                     shopName={shop.name}
@@ -403,6 +501,121 @@ export function MerchantDashboard({
                     >
                       Broadcast Promo Push to All Passes
                     </button>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'settings' && (
+                <div className="mt-5 space-y-6">
+                  <form onSubmit={handleSaveSettings} className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs font-semibold text-white/70">Reward Title</label>
+                        <input
+                          value={editReward}
+                          onChange={(e) => setEditReward(e.target.value)}
+                          className="mt-1.5 w-full rounded-xl border border-white/15 bg-black/35 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#6D926F]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-white/70">
+                          Card Accent Color
+                        </label>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={editAccent}
+                            onChange={(e) => setEditAccent(e.target.value)}
+                            className="h-10 w-12 cursor-pointer rounded-lg border border-white/20 bg-transparent"
+                          />
+                          <input
+                            value={editAccent}
+                            onChange={(e) => setEditAccent(e.target.value)}
+                            className="flex-1 rounded-xl border border-white/15 bg-black/35 px-3 py-2.5 font-mono text-xs text-white"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs font-semibold text-white/70">
+                          Walk-By Geofence Radius ({editRadius}m)
+                        </label>
+                        <input
+                          type="range"
+                          min={50}
+                          max={250}
+                          step={25}
+                          value={editRadius}
+                          onChange={(e) => setEditRadius(Number(e.target.value))}
+                          className="mt-3 w-full accent-[#6D926F]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-white/70">
+                          Walk-By Lock Screen Text
+                        </label>
+                        <input
+                          value={editWalkByMsg}
+                          onChange={(e) => setEditWalkByMsg(e.target.value)}
+                          className="mt-1.5 w-full rounded-xl border border-white/15 bg-black/35 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#6D926F]"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      disabled={savingSettings}
+                      type="submit"
+                      className="inline-flex items-center gap-2 rounded-full bg-[#5A775B] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#4E6B51]"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {savingSettings ? 'Saving...' : 'Save Changes'}
+                    </button>
+                  </form>
+
+                  {/* Production PassKit & Integration Status */}
+                  <div className="rounded-2xl border border-white/10 bg-black/30 p-4">
+                    <div className="flex items-center gap-2 text-xs font-bold text-white">
+                      <ShieldCheck className="h-4 w-4 text-[#8FC092]" />
+                      Production Wallet &amp; API Integrations
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2 text-xs">
+                      <div className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2">
+                        <span className="text-white/75">Apple PassKit (.pkpass)</span>
+                        <span
+                          className={`font-semibold ${
+                            signing?.appleConfigured ? 'text-emerald-400' : 'text-amber-300'
+                          }`}
+                        >
+                          {signing?.appleConfigured ? 'Signed & Live' : 'Ready (Add .p12)'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2">
+                        <span className="text-white/75">Google Wallet RS256</span>
+                        <span
+                          className={`font-semibold ${
+                            signing?.googleConfigured ? 'text-emerald-400' : 'text-amber-300'
+                          }`}
+                        >
+                          {signing?.googleConfigured ? 'Signed & Live' : 'Ready (Add Key)'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2">
+                        <span className="text-white/75">Worldwide Geocoding</span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
+                          <CheckCircle2 className="h-3 w-3" />
+                          {signing?.googlePlacesConfigured ? 'Google Places' : 'OpenStreetMap Live'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2">
+                        <span className="text-white/75">Cloud Persistence</span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Active
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}

@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  LogOut,
   MapPin,
   Radio,
   Search,
@@ -10,10 +11,12 @@ import {
   Smartphone,
   Sparkles,
   Store,
+  User,
 } from 'lucide-react';
 import { ThreeWalletCard } from './ThreeWalletCard';
 import { ThreeWalkByScene } from './ThreeWalkByScene';
 import { ThreeNfcStandScene } from './ThreeNfcStandScene';
+import { AuthModal } from './AuthModal';
 import type { PlaceSuggestion, PlanTier, RewardType, Shop } from '../types';
 
 interface OnboardingWizardProps {
@@ -65,6 +68,15 @@ export function OnboardingWizard({
   const [nfcStandIncluded, setNfcStandIncluded] = useState(true);
   const [plan, setPlan] = useState<PlanTier>('club');
   const [launching, setLaunching] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+  const [user, setUser] = useState<{ sub: string; email: string; name: string } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((r) => r.json())
+      .then((d) => setUser(d.user || null))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (step !== 2) return;
@@ -147,7 +159,16 @@ export function OnboardingWizard({
       </div>
 
       {/* Minimal Top Bar */}
-      <header className="relative z-20 mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
+      {showAuth && (
+        <AuthModal
+          onClose={() => setShowAuth(false)}
+          onSuccess={(u) => {
+            setUser(u);
+            setShowAuth(false);
+          }}
+        />
+      )}
+      <header className="relative z-20 mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
         <button
           onClick={() => setStep(0)}
           className="flex items-center gap-2.5 text-left transition hover:opacity-85"
@@ -175,11 +196,32 @@ export function OnboardingWizard({
               Demo Dashboard ({existingShops[0].name})
             </button>
           )}
+          {user ? (
+            <button
+              onClick={async () => {
+                await fetch('/api/auth/logout', { method: 'POST' });
+                setUser(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/80 hover:bg-white/10"
+              title="Sign out"
+            >
+              <User className="h-3.5 w-3.5 text-[#8FC092]" />
+              <span>{user.name.split(' ')[0]}</span>
+              <LogOut className="h-3 w-3 opacity-60" />
+            </button>
+          ) : (
+            <button
+              onClick={() => setShowAuth(true)}
+              className="rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-white/80 transition hover:bg-white/12 hover:text-white"
+            >
+              Sign in
+            </button>
+          )}
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-84px)] max-w-6xl items-center px-5 pb-12">
+      <main className="relative z-10 mx-auto flex min-h-[calc(100vh-76px)] max-w-6xl items-center px-5 pb-8">
         {/* STEP 0: GATE */}
         {step === 0 && (
           <div className="grid w-full items-center gap-10 lg:grid-cols-12">
@@ -243,7 +285,7 @@ export function OnboardingWizard({
 
             <div className="lg:col-span-7">
               <div className="relative">
-                <ThreeWalletCard mode="stack" height={470} />
+                <ThreeWalletCard mode="stack" height={410} />
                 <div className="pointer-events-none text-center text-xs text-white/45">
                   Move cursor or drag to tilt the 3D wallet stack
                 </div>
@@ -254,9 +296,9 @@ export function OnboardingWizard({
 
         {/* STEP 1: HERO */}
         {step === 1 && (
-          <div className="glass-panel mx-auto grid w-full max-w-5xl items-center gap-8 rounded-3xl p-6 sm:p-10 lg:grid-cols-12">
+          <div className="glass-panel mx-auto grid w-full max-w-5xl items-center gap-6 rounded-3xl p-6 sm:p-8 lg:grid-cols-12">
             <div className="lg:col-span-6">
-              <ThreeWalletCard mode="single" card={previewCard} height={420} />
+              <ThreeWalletCard mode="single" card={previewCard} height={375} />
               <p className="text-center text-xs text-white/45">
                 Interactive 3D Pass · Drag to spin 360°
               </p>

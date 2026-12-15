@@ -21,7 +21,8 @@ export function buildApplePassJson(shop: Shop, member: MemberPass, origin: strin
           relevantText:
             remaining === 0
               ? `Your reward at ${shop.name} is ready to redeem!`
-              : shop.walkByMessage || `You're near ${shop.name} — ${remaining} visits to your reward!`,
+              : shop.walkByMessage ||
+                `You're near ${shop.name} — ${remaining} ${remaining === 1 ? 'visit' : 'visits'} to your reward!`,
         },
       ]
     : [];
@@ -75,7 +76,10 @@ export function buildApplePassJson(shop: Shop, member: MemberPass, origin: strin
         {
           key: 'status',
           label: 'STATUS',
-          value: remaining === 0 ? 'Reward Unlocked!' : `${remaining} stamps to go`,
+          value:
+            remaining === 0
+              ? 'Reward Unlocked!'
+              : `${remaining} ${remaining === 1 ? 'stamp' : 'stamps'} to go`,
         },
         {
           key: 'member',
@@ -118,7 +122,7 @@ export function buildApplePassJson(shop: Shop, member: MemberPass, origin: strin
 
 /**
  * Generates a Google Wallet LoyaltyClass + LoyaltyObject payload with
- * geofenced `locations` and `messages` for Android nearby notifications.
+ * geofenced `locations`, `messages`, and real RS256 JWT signing when configured.
  */
 export function buildGoogleWalletPayload(shop: Shop, member: MemberPass) {
   const issuerId = process.env.GOOGLE_WALLET_ISSUER_ID || '3388000000000000000';
@@ -131,9 +135,7 @@ export function buildGoogleWalletPayload(shop: Shop, member: MemberPass) {
     programName: `${shop.name} Club`,
     reviewStatus: 'UNDER_REVIEW',
     hexBackgroundColor: shop.cardBg,
-    locations: shop.walkByEnabled
-      ? [{ latitude: shop.lat, longitude: shop.lng }]
-      : [],
+    locations: shop.walkByEnabled ? [{ latitude: shop.lat, longitude: shop.lng }] : [],
   };
 
   const loyaltyObject = {
@@ -172,15 +174,26 @@ export function buildGoogleWalletPayload(shop: Shop, member: MemberPass) {
       : [],
   };
 
+  const privateKeyRaw = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
+  const serviceEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
   const signingConfigured = Boolean(
-    process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_SERVICE_ACCOUNT_KEY
+    process.env.GOOGLE_WALLET_ISSUER_ID && serviceEmail && privateKeyRaw
   );
+
+  let saveUrl: string | null = null;
+  if (signingConfigured && privateKeyRaw && serviceEmail) {
+    const jwt = signGoogleWalletJwt(
+      serviceEmail,
+      privateKeyRaw.replace(/\\n/g, '\n'),
+      loyaltyClass,
+      loyaltyObject
+    );
+    saveUrl = `https://pay.google.com/gp/v/save/${jwt}`;
+  }
 
   return {
     signingConfigured,
-    saveUrl: signingConfigured
-      ? `https://pay.google.com/gp/v/save/${encodePreviewJwt(loyaltyClass, loyaltyObject)}`
-      : null,
+    saveUrl,
     loyaltyClass,
     loyaltyObject,
   };
@@ -191,34 +204,50 @@ export function getWalletSigningStatus() {
     appleConfigured: Boolean(
       process.env.APPLE_PASS_TYPE_ID &&
         process.env.APPLE_TEAM_ID &&
-        process.env.APPLE_PASS_CERT_P12
+        (process.env.APPLE_PASS_CERT_P12_BASE64 || process.env.APPLE_PASS_CERT_P12) &&
+        (process.env.APPLE_WWDR_CERT_PEM || process.env.APPLE_WWDR_CERT)
     ),
     googleConfigured: Boolean(
-      process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_SERVICE_ACCOUNT_KEY
+      process.env.GOOGLE_WALLET_ISSUER_ID &&
+        process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL &&
+        process.env.GOOGLE_SERVICE_ACCOUNT_KEY
     ),
+    googlePlacesConfigured: Boolean(process.env.GOOGLE_PLACES_API_KEY),
+    stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
   };
 }
 
 function hexToRgbString(hex: string): string {
   const clean = hex.replace('#', '');
-  const num = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+  const full = clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean;
+  const num = parseInt(full, 16) || 0x161b18;
   const r = (num >> 16) & 255;
   const g = (num >> 8) & 255;
   const b = num & 255;
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-function encodePreviewJwt(loyaltyClass: object, loyaltyObject: object): string {
+function signGoogleWalletJwt(
+  serviceAccountEmail: string,
+  privateKeyPem: string,
+  loyaltyClass: object,
+  loyaltyObject: object
+): string {
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
   const payload = Buffer.from(
     JSON.stringify({
-      iss: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || 'wallet-issuer@project.iam.gserviceaccount.com',
+      iss: serviceAccountEmail,
       aud: 'google',
       typ: 'savetowallet',
       iat: Math.floor(Date.now() / 1000),
+      origins: [],
       payload: { loyaltyClasses: [loyaltyClass], loyaltyObjects: [loyaltyObject] },
     })
   ).toString('base64url');
-  const sig = crypto.createHash('sha256').update(`${header}.${payload}`).digest('base64url');
-  return `${header}.${payload}.${sig}`;
+  const unsigned = `${header}.${payload}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsigned);
+  signer.end();
+  const signature = signer.sign(privateKeyPem).toString('base64url');
+  return `${unsigned}.${signature}`;
 }
